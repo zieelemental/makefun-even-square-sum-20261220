@@ -35,14 +35,33 @@ import os
 import sys
 
 
+def _even_square_sum(tokens):
+    """Exact sum of squares of the even integer tokens in `tokens`.
+
+    Kept separate from I/O so the hot loop can bind ``int`` locally
+    (avoiding a global lookup for every even token, up to 500,000 of
+    them) and so the parity rule lives in exactly one place.  Zero in
+    its canonical spellings is skipped without parsing: its square is
+    0, so it cannot change the total, and zero-heavy inputs then avoid
+    a pointless int() call per zero.  Non-canonical spellings such as
+    b"00" still take the normal path and contribute 0, so semantics
+    are unchanged for every possible token.
+    """
+    total = 0
+    parse = int  # local binding: one lookup instead of one per token
+    for token in tokens:
+        if token[-1] & 1:  # last digit odd -> integer odd, never parsed
+            continue
+        if token == b"0" or token == b"-0":
+            continue  # square is 0; parsing it would add nothing
+        value = parse(token)
+        total += value * value
+    return total
+
+
 def solve(data):
     """Exact sum of squares of the even integers in `data` (bytes)."""
-    total = 0
-    for token in data.split():
-        if not token[-1] & 1:  # last digit even -> integer even
-            value = int(token)
-            total += value * value
-    return total
+    return _even_square_sum(data.split())
 
 
 def main():
@@ -58,11 +77,24 @@ def main():
         if len(sys.argv) > 2
         else os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     )
-    name = os.listdir(in_dir)[0]
+    # The graded layout has exactly one file in the input directory,
+    # but os.listdir order is arbitrary: sorting and keeping only
+    # regular files makes the choice deterministic even if a stray
+    # subdirectory or dotfile ever appears alongside the real input,
+    # instead of depending on filesystem enumeration order.
+    names = sorted(
+        entry
+        for entry in os.listdir(in_dir)
+        if os.path.isfile(os.path.join(in_dir, entry))
+    )
+    name = names[0]
     with open(os.path.join(in_dir, name), "rb") as handle:
         data = handle.read()
     out = str(solve(data)).encode() + b"\n"
     out_name = name[:-3] + ".out" if name.endswith(".in") else name + ".out"
+    # Create the output directory if the harness has not: writing the
+    # answer should not fail purely because /output was not prepared.
+    os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, out_name), "wb") as handle:
         handle.write(out)
 
